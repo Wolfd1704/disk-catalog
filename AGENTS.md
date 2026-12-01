@@ -50,6 +50,9 @@ dotnet publish "D:\Каталогизатор дисков\src\DiskCatalog\DiskC
   --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
   -o "D:\Каталогизатор дисков\publish"
+
+# коммит и отправка (только по просьбе)
+git add -A; git commit -m "…"; git push
 ```
 
 База по умолчанию: `%LOCALAPPDATA%\DiskCatalog\catalog.db`; рядом с exe можно
@@ -59,7 +62,9 @@ dotnet publish "D:\Каталогизатор дисков\src\DiskCatalog\DiskC
 ## Опасные действия
 
 - Коммит — только по просьбе. Push, релиз, деплой, удаление данных — только с
-  явного разрешения. Git-репозитория в папке сейчас нет.
+  явного разрешения.
+- Репозиторий: `git@github.com:Wolfd1704/disk-catalog.git` (публичный), ветка
+  `main`, remote `origin`. `publish\` в git не входит — exe не коммитить.
 - Не запускать тестовые базы поверх рабочей; для опытов — отдельные файлы во
   временной папке.
 - Не публиковать новый exe, пока запущен старый (файл занят).
@@ -73,4 +78,5 @@ dotnet publish "D:\Каталогизатор дисков\src\DiskCatalog\DiskC
 ## Конец сессии
 
 Пройти `ЧЕК-ЛИСТ-КОНЦА-СЕССИИ.md`: обновить раздел «Сейчас» в `PROJECT.md`,
-зафиксировать решения, при необходимости обновить бэкап.
+зафиксировать решения, закоммитить и отправить в `origin`, при необходимости
+обновить бэкап на внешнем диске.
