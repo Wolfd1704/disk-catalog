@@ -1,0 +1,724 @@
+﻿<Window x:Class="DiskCatalog.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:views="clr-namespace:DiskCatalog.Views"
+        mc:Ignorable="d"
+        Title="Каталогизатор дисков"
+        Width="1280" Height="840" MinWidth="1080" MinHeight="720"
+        WindowStartupLocation="CenterScreen"
+        Style="{StaticResource AppWindow}">
+    <Window.Resources>
+        <views:FillLevelBrushConverter x:Key="FillLevelBrush" />
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Шапка -->
+        <Border Grid.Row="0" Background="{StaticResource HeaderBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+            <Grid Margin="20,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="38" Height="38" CornerRadius="9" Background="#1B2637">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Border Width="19" Height="4" CornerRadius="2" Background="{StaticResource AccentBrush}" />
+                            <Border Width="19" Height="4" CornerRadius="2" Background="#7FAEFF" Margin="0,3,0,0" />
+                            <Border Width="19" Height="4" CornerRadius="2" Background="#4B6FA8" Margin="0,3,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Каталогизатор дисков" FontSize="17" FontWeight="SemiBold" />
+                        <TextBlock Text="Слепки папок без индексации файлов"
+                                   FontSize="11.5" Foreground="{StaticResource MutedBrush}" Margin="0,1,0,0" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="DbPathText" Style="{StaticResource HintText}" FontSize="11"
+                               MaxWidth="460" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}" />
+                    <Button Content="Папка с базой" Style="{StaticResource GhostButton}"
+                            Margin="10,0,0,0" Click="OpenDbFolder_Click" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <TabControl Grid.Row="1" x:Name="MainTabs">
+
+            <!-- ============ СКАНИРОВАНИЕ ============ -->
+            <TabItem Header="Сканирование">
+                <Grid Margin="20,16,20,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="152" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Подключённые диски" Style="{StaticResource SectionTitle}" />
+                            <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="10"
+                                    Padding="8,2" Margin="10,1,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="DriveCountText" Text="0" FontSize="11"
+                                           Foreground="{StaticResource MutedBrush}" />
+                            </Border>
+                            <TextBlock x:Name="DrivesFreeText" Style="{StaticResource HintText}"
+                                       Margin="10,2,0,0" />
+                            <TextBlock Text="Слепок делается только вручную — подключение диска ничего не запускает"
+                                       Style="{StaticResource HintText}" Margin="14,2,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="RefreshDrivesButton" Content="Обновить"
+                                    Style="{StaticResource GhostButton}" Click="RefreshDrives_Click" />
+                            <Button x:Name="StopButton" Content="Остановить"
+                                    Style="{StaticResource GhostDangerButton}" IsEnabled="False"
+                                    Margin="8,0,0,0" Click="StopScan_Click" />
+                            <Button x:Name="ScanButton" Content="Сканировать выбранный"
+                                    Style="{StaticResource AccentButton}" Margin="8,0,0,0"
+                                    Click="ScanButton_Click" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Style="{StaticResource Card}">
+                        <DataGrid x:Name="DrivesGrid" Margin="1"
+                                  MouseDoubleClick="DrivesGrid_MouseDoubleClick">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Диск" Binding="{Binding Letter}" Width="70" />
+                                <DataGridTextColumn Header="Метка тома" Binding="{Binding LabelText}" Width="230" />
+                                <DataGridTextColumn Header="Серийный номер" Binding="{Binding Serial}" Width="120" />
+                                <DataGridTextColumn Header="ФС" Binding="{Binding Fs}" Width="70" />
+                                <DataGridTextColumn Header="Объём" Binding="{Binding SizeText}" Width="110"
+                                                    SortMemberPath="TotalSize"
+                                                    ElementStyle="{StaticResource RightCellText}" />
+                                <DataGridTextColumn Header="Свободно" Binding="{Binding FreeText}" Width="110"
+                                                    SortMemberPath="FreeSpace"
+                                                    ElementStyle="{StaticResource RightCellText}" />
+                                <DataGridTextColumn Header="В каталоге" Binding="{Binding CatalogText}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12" Padding="16,13">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="ScanTitleText" Text="Сканирование не запущено"
+                                               FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ScanStatusText" Style="{StaticResource HintText}"
+                                               Margin="12,1,0,0" />
+                                </StackPanel>
+                                <TextBlock x:Name="ScanElapsedText" Style="{StaticResource HintText}"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+
+                            <TextBlock Grid.Row="1" x:Name="ScanCurrentPathText" Style="{StaticResource HintText}"
+                                       Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+
+                            <ProgressBar Grid.Row="2" x:Name="ScanProgress" Margin="0,10,0,11"
+                                         Minimum="0" Maximum="100" Value="0" />
+
+                            <Grid Grid.Row="3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <UniformGrid Columns="4">
+                                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="8"
+                                            Padding="12,7" Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="ScanFoldersText" Text="0" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Text="Папок" Style="{StaticResource HintText}" FontSize="10.5" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="8"
+                                            Padding="12,7" Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="ScanFilesText" Text="0" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Text="Файлов" Style="{StaticResource HintText}" FontSize="10.5" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="8"
+                                            Padding="12,7" Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="ScanBytesText" Text="0 Б" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Text="Суммарный объём" Style="{StaticResource HintText}" FontSize="10.5" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="8"
+                                            Padding="12,7">
+                                        <StackPanel>
+                                            <TextBlock x:Name="ScanErrorsText" Text="0" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Text="Ошибок доступа" Style="{StaticResource HintText}" FontSize="10.5" />
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                            Margin="20,0,0,0">
+                                    <CheckBox x:Name="SkipHiddenCheck" Content="Скрытые и системные"
+                                              IsChecked="True"
+                                              ToolTip="Скрытые и системные папки и файлы не учитываются в размерах и счётчиках" />
+                                    <CheckBox x:Name="SkipReparseCheck" Content="Ссылки и junction"
+                                              IsChecked="True" Margin="16,0,0,0"
+                                              ToolTip="Не заходить в символьные ссылки и точки монтирования, чтобы не считать одни и те же данные дважды" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <Grid Grid.Row="3">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Диски в каталоге" Style="{StaticResource SectionTitle}" />
+                                <TextBlock x:Name="CatalogCountText" Style="{StaticResource HintText}"
+                                           Margin="10,2,0,0" />
+                                <TextBlock x:Name="CatalogFreeText" Style="{StaticResource HintText}"
+                                           Margin="10,2,0,0" />
+                                <TextBlock Text="Двойной щелчок — изменить свойства"
+                                           Style="{StaticResource HintText}" Margin="14,2,0,0" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="AssignNumbersButton" Content="Присвоить номера"
+                                        Style="{StaticResource GhostButton}" Click="AssignNumbers_Click"
+                                        ToolTip="Присвоить свободные номера всем дискам без номера" />
+                                <Button x:Name="EditVolumeButton" Content="Изменить…"
+                                        Margin="8,0,0,0" Click="EditVolume_Click" />
+                                <Button x:Name="RemoveVolumeButton" Content="Удалить выбранный"
+                                        Style="{StaticResource GhostDangerButton}" Margin="8,0,0,0"
+                                        Click="RemoveVolume_Click" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Подбор диска под объём переноса -->
+                        <Grid Grid.Row="1" Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Подбор диска:" VerticalAlignment="Center"
+                                           Margin="0,0,8,0" />
+                                <TextBox x:Name="NeedSpaceBox" Width="84" Padding="8,4"
+                                         VerticalContentAlignment="Center"
+                                         KeyDown="NeedSpaceBox_KeyDown"
+                                         ToolTip="Объём данных, которые нужно перенести" />
+                                <Border Background="{StaticResource SurfaceAltBrush}"
+                                        CornerRadius="7" Padding="3" Margin="8,0,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="NeedUnitGb" Content="ГБ"
+                                                     Style="{StaticResource SegmentRadio}"
+                                                     GroupName="NeedUnit" IsChecked="True" />
+                                        <RadioButton x:Name="NeedUnitTb" Content="ТБ"
+                                                     Style="{StaticResource SegmentRadio}"
+                                                     GroupName="NeedUnit" />
+                                    </StackPanel>
+                                </Border>
+                                <Button x:Name="FindFittingButton" Content="Подобрать"
+                                        Margin="8,0,0,0"
+                                        Click="FindFitting_Click" />
+                                <Button x:Name="ShowAllDisksButton" Content="Все диски"
+                                        Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                        Click="ShowAllDisks_Click" />
+                                <TextBlock x:Name="FitSummaryText" Style="{StaticResource HintText}"
+                                           VerticalAlignment="Center" Margin="12,0,0,0"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Grid.Row="2" Style="{StaticResource Card}">
+                            <DataGrid x:Name="CatalogGrid" Margin="1"
+                                      MouseDoubleClick="CatalogGrid_MouseDoubleClick">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="№" Binding="{Binding DiskNoText}" Width="45"
+                                                        SortMemberPath="DiskNo"
+                                                        ElementStyle="{StaticResource RightCellText}" />
+                                    <DataGridTextColumn Header="Метка" Binding="{Binding LabelText}" Width="95" />
+                                    <DataGridTextColumn Header="Описание" Binding="{Binding DescriptionText}" Width="125">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                <Setter Property="ToolTip" Value="{Binding DescriptionText}" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Комментарий" Binding="{Binding CommentText}" Width="115">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                <Setter Property="ToolTip" Value="{Binding CommentText}" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Серийный №" Binding="{Binding Serial}" Width="95" />
+                                    <DataGridTextColumn Header="Объём" Binding="{Binding SizeText}" Width="85"
+                                                        SortMemberPath="SizeBytes"
+                                                        ElementStyle="{StaticResource RightCellText}" />
+                                    <DataGridTextColumn Header="Свободно" Binding="{Binding FreeText}" Width="100"
+                                                        SortMemberPath="FreeBytes">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource RightCellText}">
+                                                <Setter Property="ToolTip" Value="{Binding FreeTooltip}" />
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTemplateColumn Header="Заполнено" Width="110"
+                                                            SortMemberPath="FillPercent">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="2,0" ToolTip="{Binding FillTooltip}">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="36" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ProgressBar Value="{Binding FillPercent, Mode=OneWay}"
+                                                                 Maximum="100"
+                                                                 Height="7" VerticalAlignment="Center"
+                                                                 Foreground="{Binding FillPercent, Converter={StaticResource FillLevelBrush}}" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding FillText}"
+                                                               Margin="7,0,0,0" VerticalAlignment="Center"
+                                                               FontSize="11"
+                                                               Foreground="{Binding FillPercent, Converter={StaticResource FillLevelBrush}}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Данные" Binding="{Binding DataSizeText}" Width="85"
+                                                        SortMemberPath="TotalBytes"
+                                                        ElementStyle="{StaticResource RightCellText}" />
+                                    <DataGridTextColumn Header="Слепок" Binding="{Binding LastScanText}" Width="120"
+                                                        SortMemberPath="LastScanMs" />
+                                    <DataGridTextColumn Header="Папок" Binding="{Binding FoldersText}" Width="55"
+                                                        SortMemberPath="FolderCount"
+                                                        ElementStyle="{StaticResource RightCellText}" />
+                                    <DataGridTextColumn Header="Файлов" Binding="{Binding FilesText}" Width="65"
+                                                        SortMemberPath="FileCount"
+                                                        ElementStyle="{StaticResource RightCellText}" />
+                                    <DataGridTextColumn Header="Сейчас" Binding="{Binding MountText}" Width="*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ============ ПОИСК ============ -->
+            <TabItem Header="Поиск">
+                <Grid Margin="20,16,20,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0">
+                        <TextBlock Text="Поиск папок" Style="{StaticResource SectionTitle}" />
+                        <TextBlock Text="Ищет по последнему слепку каждого диска. Файлы не индексируются — только папки."
+                                   Style="{StaticResource HintText}" Margin="0,3,0,0" />
+                    </StackPanel>
+
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10" Margin="0,12,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Grid Grid.Column="0">
+                                <TextBox x:Name="SearchBox" FontSize="14" Padding="13,9"
+                                         KeyDown="SearchBox_KeyDown"
+                                         GotKeyboardFocus="SearchBox_GotKeyboardFocus"
+                                         LostKeyboardFocus="SearchBox_LostKeyboardFocus"
+                                         TextChanged="SearchBox_TextChanged" />
+                                <TextBlock x:Name="SearchPlaceholder" Text="Введите название папки…"
+                                           Foreground="{StaticResource MutedBrush}" Margin="14,0,0,0"
+                                           VerticalAlignment="Center" IsHitTestVisible="False" />
+                            </Grid>
+
+                            <Border Grid.Column="1" Background="{StaticResource SurfaceAltBrush}"
+                                    CornerRadius="7" Padding="3" Margin="10,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="ModeContains" Content="Содержит"
+                                                 Style="{StaticResource SegmentRadio}" IsChecked="True"
+                                                 GroupName="SearchMode" Checked="SearchMode_Checked" />
+                                    <RadioButton x:Name="ModeStarts" Content="Начинается"
+                                                 Style="{StaticResource SegmentRadio}"
+                                                 GroupName="SearchMode" Checked="SearchMode_Checked" />
+                                    <RadioButton x:Name="ModeExact" Content="Точно"
+                                                 Style="{StaticResource SegmentRadio}"
+                                                 GroupName="SearchMode" Checked="SearchMode_Checked" />
+                                    <RadioButton x:Name="ModePath" Content="По пути"
+                                                 Style="{StaticResource SegmentRadio}"
+                                                 GroupName="SearchMode" Checked="SearchMode_Checked" />
+                                </StackPanel>
+                            </Border>
+
+                            <Button x:Name="SearchButton" Grid.Column="2" Content="Найти"
+                                    Style="{StaticResource AccentButton}" MinWidth="100"
+                                    Click="SearchButton_Click" />
+                        </Grid>
+                    </Border>
+
+                    <Grid Grid.Row="2" Margin="2,10,2,10">
+                        <TextBlock x:Name="SearchSummary" Style="{StaticResource HintText}" Text="Введите запрос и нажмите Enter" />
+                        <TextBlock Text="Enter — найти · Esc — очистить" Style="{StaticResource HintText}"
+                                   HorizontalAlignment="Right" />
+                    </Grid>
+
+                    <Grid Grid.Row="3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="400" MinWidth="300" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" MinWidth="360" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Grid Margin="14,10,14,8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Диски" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="SearchDisksCount" Style="{StaticResource HintText}"
+                                                   Margin="8,1,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Text="совпадений" Style="{StaticResource HintText}"
+                                               HorizontalAlignment="Right" FontSize="10.5" />
+                                </Grid>
+                                <DataGrid Grid.Row="1" x:Name="DisksGrid" RowHeight="44" Margin="1,0,1,1"
+                                          SelectionChanged="DisksGrid_SelectionChanged">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="Диск" Width="*">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="10.5"
+                                                                   Foreground="{StaticResource MutedBrush}"
+                                                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="Папок" Binding="{Binding FoldersText}" Width="60"
+                                                            SortMemberPath="FolderCount"
+                                                            ElementStyle="{StaticResource RightCellText}" />
+                                        <DataGridTextColumn Header="Объём" Binding="{Binding TotalSizeText}" Width="88"
+                                                            SortMemberPath="TotalSizeBytes"
+                                                            ElementStyle="{StaticResource RightCellText}" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </Border>
+
+                        <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Stretch" Cursor="SizeWE" />
+
+                        <Border Grid.Column="2" Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Grid Margin="14,10,14,8">
+                                    <TextBlock x:Name="FoldersHeader" Text="Папки" FontWeight="SemiBold" />
+                                </Grid>
+                                <Grid Grid.Row="1">
+                                    <DataGrid x:Name="FoldersGrid" Margin="1,0,1,1">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Путь" Binding="{Binding DisplayPath}" Width="*">
+                                                <DataGridTextColumn.ElementStyle>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                        <Setter Property="ToolTip" Value="{Binding DisplayPath}" />
+                                                    </Style>
+                                                </DataGridTextColumn.ElementStyle>
+                                            </DataGridTextColumn>
+                                            <DataGridTextColumn Header="Размер" Binding="{Binding SizeText}" Width="100"
+                                                                SortMemberPath="SizeBytes"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                            <DataGridTextColumn Header="Файлов" Binding="{Binding FilesText}" Width="80"
+                                                                SortMemberPath="FilesTotal"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                            <DataGridTextColumn Header="Подпапок" Binding="{Binding DirsText}" Width="90"
+                                                                SortMemberPath="DirsTotal"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                            <DataGridTextColumn Header="Изменён" Binding="{Binding ModifiedText}" Width="130"
+                                                                SortMemberPath="ModifiedMs" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBlock x:Name="SearchEmptyText" Text="Ничего не найдено"
+                                               Style="{StaticResource HintText}" FontSize="13"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="Collapsed" IsHitTestVisible="False" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ============ ПОВТОРЫ ============ -->
+            <TabItem Header="Повторы">
+                <Grid Margin="20,16,20,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <StackPanel>
+                            <TextBlock Text="Повторяющиеся папки" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Имена папок, которые встречаются на двух и более дисках — помогают найти дубли и неполные копии."
+                                       Style="{StaticResource HintText}" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <Button x:Name="FindDuplicatesButton" Content="Найти повторы"
+                                Style="{StaticResource AccentButton}" HorizontalAlignment="Right"
+                                Click="FindDuplicates_Click" />
+                    </Grid>
+
+                    <TextBlock x:Name="DuplicatesSummary" Grid.Row="1" Style="{StaticResource HintText}"
+                               Margin="2,10,2,10"
+                               Text="Нажмите «Найти повторы». Анализ выполняется по всем дискам каталога." />
+
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="440" MinWidth="340" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" MinWidth="380" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Имена папок" FontWeight="SemiBold" Margin="14,10,14,8" />
+                                <Grid Grid.Row="1">
+                                    <DataGrid x:Name="DuplicatesGrid" Margin="1,0,1,1"
+                                              SelectionChanged="DuplicatesGrid_SelectionChanged">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Название" Binding="{Binding Name}" Width="*">
+                                                <DataGridTextColumn.ElementStyle>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                        <Setter Property="ToolTip" Value="{Binding Name}" />
+                                                    </Style>
+                                                </DataGridTextColumn.ElementStyle>
+                                            </DataGridTextColumn>
+                                            <DataGridTextColumn Header="Дисков" Binding="{Binding DiskCountText}" Width="65"
+                                                                SortMemberPath="DiskCount"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                            <DataGridTextColumn Header="Папок" Binding="{Binding FolderCountText}" Width="65"
+                                                                SortMemberPath="FolderCount"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                            <DataGridTextColumn Header="Суммарно" Binding="{Binding TotalSizeText}" Width="105"
+                                                                SortMemberPath="TotalSizeBytes"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBlock x:Name="DuplicatesEmptyText"
+                                               Text="Повторов не найдено или анализ ещё не запускался"
+                                               Style="{StaticResource HintText}" FontSize="12"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="280"
+                                               Visibility="Collapsed" IsHitTestVisible="False" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Stretch" Cursor="SizeWE" />
+
+                        <Border Grid.Column="2" Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock x:Name="DuplicateDetailsHeader" Text="Где встречается"
+                                           FontWeight="SemiBold" Margin="14,10,14,8" />
+                                <DataGrid Grid.Row="1" x:Name="DuplicateDetailsGrid" Margin="1,0,1,1">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="№" Binding="{Binding DiskNoText}" Width="45"
+                                                            SortMemberPath="DiskNo"
+                                                            ElementStyle="{StaticResource RightCellText}" />
+                                        <DataGridTextColumn Header="Диск" Binding="{Binding DiskTitle}" Width="150">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                    <Setter Property="ToolTip" Value="{Binding DiskTitle}" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="Серийный" Binding="{Binding Serial}" Width="100" />
+                                        <DataGridTextColumn Header="Путь" Binding="{Binding DisplayPath}" Width="*">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                    <Setter Property="ToolTip" Value="{Binding DisplayPath}" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="Размер" Binding="{Binding SizeText}" Width="95"
+                                                            SortMemberPath="SizeBytes"
+                                                            ElementStyle="{StaticResource RightCellText}" />
+                                        <DataGridTextColumn Header="Файлов" Binding="{Binding FilesText}" Width="75"
+                                                            SortMemberPath="FilesTotal"
+                                                            ElementStyle="{StaticResource RightCellText}" />
+                                        <DataGridTextColumn Header="Изменён" Binding="{Binding ModifiedText}" Width="125"
+                                                            SortMemberPath="ModifiedMs" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ============ СЕРВИС ============ -->
+            <TabItem Header="Сервис">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="20,16,20,20" MaxWidth="980" HorizontalAlignment="Left">
+
+                        <Border Style="{StaticResource Card}" Padding="18,15" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="База данных" Style="{StaticResource SectionTitle}" />
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Text="Файл" Style="{StaticResource HintText}" Margin="0,0,0,8" />
+                                    <TextBlock Grid.Column="1" x:Name="DbPathServiceText" Margin="0,0,0,8"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}" />
+
+                                    <TextBlock Grid.Row="1" Text="Размер на диске" Style="{StaticResource HintText}" Margin="0,0,0,8" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="DbFileSizeText" Margin="0,0,0,8" />
+
+                                    <TextBlock Grid.Row="2" Text="Содержимое" Style="{StaticResource HintText}" />
+                                    <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DbStatsServiceText" TextWrapping="Wrap" />
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                    <Button Content="Открыть папку с базой" Style="{StaticResource GhostButton}"
+                                            Click="OpenDbFolder_Click" />
+                                    <Button x:Name="VacuumButton" Content="Сжать базу (VACUUM)" Margin="8,0,0,0"
+                                            Click="Vacuum_Click" />
+                                    <Button x:Name="DeleteAllButton" Content="Удалить все данные"
+                                            Style="{StaticResource GhostDangerButton}"
+                                            Margin="8,0,0,0" Click="DeleteAll_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Padding="18,15" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Перенос с другого компьютера" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" LineHeight="20"
+                                           Foreground="{StaticResource MutedBrush}">
+                                    <Run Text="1. На каждом компьютере сканируйте его диски в локальную базу и задайте номера в таблице «Диски в каталоге» (или нажмите «Присвоить номера»)." />
+                                    <LineBreak />
+                                    <Run Text="2. Там же нажмите «Сохранить копию базы» и запишите файл на общую USB-флешку. Имя можно сделать по компьютеру, например catalog-PC1.db." />
+                                    <LineBreak />
+                                    <Run Text="3. На главном компьютере откройте «Сервис → Импортировать из базы…» и по очереди укажите все файлы с флешки." />
+                                    <LineBreak />
+                                    <Run Text="4. Диски сопоставляются по серийному номеру тома: более новый слепок заменяет старый, описание и комментарий не затираются, а диски без номера получают свободные номера." />
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                    <Button x:Name="BackupButton" Content="Сохранить копию базы…"
+                                            Style="{StaticResource GhostButton}" Click="Backup_Click" />
+                                    <Button x:Name="ImportButton" Content="Импортировать из базы…"
+                                            Style="{StaticResource AccentButton}" Margin="8,0,0,0"
+                                            Click="Import_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Padding="18,15" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Как это работает" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" LineHeight="20"
+                                           Foreground="{StaticResource MutedBrush}">
+                                    <Run Text="• Диск определяется по серийному номеру тома, а не по букве. Поэтому «E:» и «F:» на разных неделях — один и тот же носитель." />
+                                    <LineBreak />
+                                    <Run Text="• Номер диска, описание и комментарий заполняются вручную и хранятся вместе со слепком. Номер уникален в пределах базы." />
+                                    <LineBreak />
+                                    <Run Text="• Свободное место показывается по каждому диску и суммарно. У подключённых дисков оно фактическое, у остальных — оценка по последнему слепку; заполнение выделено цветом." />
+                                    <LineBreak />
+                                    <Run Text="• «Подбор диска» оставляет в таблице только диски, куда поместится указанный объём, и сортирует их по запасу места." />
+                                    <LineBreak />
+                                    <Run Text="• Слепок хранит для каждой папки накопительный размер, число файлов, число подпапок и дату изменения. Имена файлов не сохраняются." />
+                                    <LineBreak />
+                                    <Run Text="• Сканирование запускается только вручную. Программу можно закрыть в любой момент — незавершённый слепок отбрасывается." />
+                                    <LineBreak />
+                                    <Run Text="• Повторное сканирование заменяет предыдущий слепок диска только после успешного завершения." />
+                                    <LineBreak />
+                                    <Run Text="• Поиск идёт по актуальным слепкам. Запрос «Содержит» не учитывает регистр и не различает «е» и «ё»." />
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Padding="18,15">
+                            <StackPanel>
+                                <TextBlock Text="Размещение и перенос" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" LineHeight="20"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Text="По умолчанию база лежит в %LOCALAPPDATA%\DiskCatalog\catalog.db. Чтобы хранить её рядом с программой, создайте пустой файл portable.txt в папке с exe. Другой путь можно задать ключом --db &quot;D:\Каталог\catalog.db&quot;. Для переноса используйте «Сохранить копию базы» — получится один согласованный файл, который можно записать на флешку и импортировать на другом компьютере." />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock x:Name="VersionText" Style="{StaticResource HintText}" Margin="2,14,0,0"
+                                   Text="Каталогизатор дисков 1.2" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <!-- Строка состояния -->
+        <Border Grid.Row="2" Background="{StaticResource HeaderBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+            <Grid Margin="20,0" Height="30">
+                <TextBlock x:Name="StatusLeftText" Text="Готово" Style="{StaticResource HintText}"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="StatusRightText" Style="{StaticResource HintText}"
+                           VerticalAlignment="Center" HorizontalAlignment="Right" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
