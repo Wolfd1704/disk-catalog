@@ -40,6 +40,9 @@
                            Style="{StaticResource HintText}" Margin="0,3,0,0" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="CheckButton" Content="Проверить перед очисткой" Margin="0,0,8,0" IsEnabled="False"
+                        ToolTip="Сверяет все файлы подключённого диска с архивом и показывает, чего в архиве нет. Ничего не удаляет"
+                        Click="Check_Click" />
                 <Button x:Name="StartButton" Content="Начать копирование" Style="{StaticResource AccentButton}"
                         IsEnabled="False" Click="Start_Click" />
                 <Button x:Name="StopButton" Content="Остановить" Style="{StaticResource DangerButton}"

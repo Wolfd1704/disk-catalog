@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -14,6 +15,7 @@ namespace DiskCatalog.Views;
 public partial class CollectView : UserControl
 {
     private const int ErrorsInMessage = 5;
+    private const int GroupsInMessage = 8;
 
     private CatalogDatabase _db = null!;
     private Func<bool> _isBusy = () => false;
@@ -33,7 +35,9 @@ public partial class CollectView : UserControl
 
     public CollectView() => InitializeComponent();
 
+    /// <summary>Идёт копирование или проверка диска.</summary>
     public bool IsRunning { get; private set; }
+    public bool IsChecking { get; private set; }
 
     private Window Owner => Window.GetWindow(this)!;
     private CollectDisk? CurrentDisk => DisksGrid.SelectedItem as CollectDisk;
@@ -79,7 +83,7 @@ public partial class CollectView : UserControl
         await ReloadIfNeededAsync();
     }
 
-    /// <summary>Перед закрытием программы: останавливает копирование и ждёт, пока недокопированный файл будет убран.</summary>
+    /// <summary>Перед закрытием программы: останавливает копирование или проверку и ждёт, пока недокопированный файл будет убран.</summary>
     public async Task StopAsync()
     {
         _closing = true;
@@ -208,11 +212,12 @@ public partial class CollectView : UserControl
               (ignored.Count == 0 ? "" : $" · без года, не отмечено: {CountText(ignored.Count)}, {Format.Bytes(ignored.Sum(u => u.TotalBytes))}");
 
         StartButton.IsEnabled = chosen.Count > 0 && !IsRunning;
+        CheckButton.IsEnabled = disk is not null;
         SplitButton.IsEnabled = !IsRunning && UnitsGrid.SelectedItem is CollectUnit { DirectOnly: false, CanRename: true };
         ChooseArchiveButton.IsEnabled = !IsRunning;
         DisksGrid.IsEnabled = !IsRunning;
         UnitsGrid.IsEnabled = !IsRunning;
-        StartButton.Visibility = IsRunning ? Visibility.Collapsed : Visibility.Visible;
+        StartButton.Visibility = CheckButton.Visibility = IsRunning ? Visibility.Collapsed : Visibility.Visible;
         StopButton.Visibility = ProgressCard.Visibility = IsRunning ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -284,27 +289,7 @@ public partial class CollectView : UserControl
     private async void Start_Click(object sender, RoutedEventArgs e)
     {
         if (IsRunning || _planner is null || CurrentDisk is not { } disk) return;
-        if (_isBusy())
-        {
-            Dialogs.Info(Owner, "Программа занята", "Дождитесь окончания сканирования или операции с базой.");
-            return;
-        }
-        if (!ArchiveIsReady)
-        {
-            Dialogs.Info(Owner, "Выберите папку архива",
-                _archive.Length == 0
-                    ? "Нажмите «Выбрать папку…» и укажите папку на диске-хранилище, например X:\\Архив."
-                    : $"Папка {_archive} сейчас недоступна. Подключите диск с архивом или выберите папку заново.");
-            return;
-        }
-
-        var drive = (await Task.Run(DriveService.GetDrives)).FirstOrDefault(d => d.Serial == disk.Volume.Serial);
-        if (drive is null)
-        {
-            Dialogs.Info(Owner, "Диск не подключён",
-                $"Подключите диск {disk.Volume.ReferenceText}. Программа узнает его по серийному номеру.");
-            return;
-        }
+        if (await FindDriveAsync(disk) is not { } drive) return;
 
         var chosen = disk.Units.Where(u => u.Checked).ToList();
         if (chosen.FirstOrDefault(u => !u.YearIsValid) is { } wrong)
@@ -337,11 +322,49 @@ public partial class CollectView : UserControl
 
         // Неотмеченные копии тоже передаются: если они изменились после сканирования, их нужно взять.
         var units = disk.Units.Where(u => u.Checked || u is { IsCopy: true, Selected: true }).ToList();
-        _run = RunAsync(disk, drive, units);
+        _run = CollectAsync(disk, drive, units);
         await _run;
     }
 
-    private async Task RunAsync(CollectDisk disk, DriveRow drive, List<CollectUnit> units)
+    private async Task CollectAsync(CollectDisk disk, DriveRow drive, List<CollectUnit> units)
+    {
+        var progress = new Progress<CollectProgress>(value => ShowProgress("\\" + value.CurrentPath, value.BytesDone, value.BytesTotal,
+            $"файлов: {Format.Number(value.FilesDone)} · ошибок: {Format.Number(value.ErrorCount)}", value.Elapsed, " вместе с проверкой"));
+        var result = await RunAsync($"Сбор архива: {disk.Volume.ReferenceText}", "Копирование прервано",
+            token => CollectionCopier.Run(drive.RootPath, _archive, units, _journal, progress, token));
+
+        if (result is not null && !(_closing && result.Errors.Count == 0)) ShowResult(result);
+        await _refreshDrives();
+    }
+
+    /// <summary>Подключённый диск, с которым можно работать; иначе объясняет, чего не хватает, и возвращает null.</summary>
+    private async Task<DriveRow?> FindDriveAsync(CollectDisk disk)
+    {
+        if (_isBusy())
+        {
+            Dialogs.Info(Owner, "Программа занята", "Дождитесь окончания сканирования или операции с базой.");
+            return null;
+        }
+        if (!ArchiveIsReady)
+        {
+            Dialogs.Info(Owner, "Выберите папку архива",
+                _archive.Length == 0
+                    ? "Нажмите «Выбрать папку…» и укажите папку на диске-хранилище, например X:\\Архив."
+                    : $"Папка {_archive} сейчас недоступна. Подключите диск с архивом или выберите папку заново.");
+            return null;
+        }
+
+        var drive = (await Task.Run(DriveService.GetDrives)).FirstOrDefault(d => d.Serial == disk.Volume.Serial);
+        if (drive is null)
+        {
+            Dialogs.Info(Owner, "Диск не подключён",
+                $"Подключите диск {disk.Volume.ReferenceText}. Программа узнает его по серийному номеру.");
+        }
+        return drive;
+    }
+
+    /// <summary>Выполняет долгую работу в фоне: ход показан внизу, «Остановить» прерывает.</summary>
+    private async Task<T?> RunAsync<T>(string status, string failure, Func<CancellationToken, T> work) where T : class
     {
         IsRunning = true;
         _cts = new CancellationTokenSource();
@@ -351,46 +374,40 @@ public partial class CollectView : UserControl
         ProgressTitle.Text = "Подготовка…";
         ProgressDetails.Text = "";
         ShowState();
-        _setStatus($"Сбор архива: {disk.Volume.ReferenceText}");
+        _setStatus(status);
 
-        CollectResult? result = null;
         try
         {
-            var progress = new Progress<CollectProgress>(ShowProgress);
-            result = await Task.Run(() =>
-                CollectionCopier.Run(drive.RootPath, _archive, units, _journal, progress, token));
+            return await Task.Run(() => work(token));
         }
         catch (Exception ex)
         {
-            _setStatus("Ошибка сбора архива");
-            Dialogs.Error(Owner, "Копирование прервано", ex.Message);
+            _setStatus(failure);
+            Dialogs.Error(Owner, failure, ex.Message);
+            return null;
         }
         finally
         {
-            IsRunning = false;
+            IsRunning = IsChecking = false;
             _cts.Dispose();
             _cts = null;
             LoadJournal();
             ShowState();
         }
-
-        if (result is not null && !(_closing && result.Errors.Count == 0)) ShowResult(result);
-        await _refreshDrives();
     }
 
-    private void ShowProgress(CollectProgress value)
+    private void ShowProgress(string title, long bytesDone, long bytesTotal, string counts, TimeSpan elapsed, string speedNote)
     {
         if (!IsRunning) return;
-        ProgressTitle.Text = "\\" + value.CurrentPath;
-        Progress.Value = value.BytesTotal == 0 ? 0 : (double)value.BytesDone / value.BytesTotal;
+        if (StopButton.IsEnabled) ProgressTitle.Text = title;
+        Progress.Value = bytesTotal == 0 ? 0 : (double)bytesDone / bytesTotal;
 
-        var details = $"{Format.Bytes(value.BytesDone)} из {Format.Bytes(value.BytesTotal)} · файлов: {Format.Number(value.FilesDone)}" +
-                      $" · ошибок: {Format.Number(value.ErrorCount)}";
-        if (value.Elapsed.TotalSeconds >= 5 && value.BytesDone > 0)
+        var details = bytesTotal == 0 ? counts : $"{Format.Bytes(bytesDone)} из {Format.Bytes(bytesTotal)} · {counts}";
+        if (elapsed.TotalSeconds >= 5 && bytesDone > 0)
         {
-            var speed = value.BytesDone / value.Elapsed.TotalSeconds;
-            details += $" · {Format.Bytes((long)speed)}/с вместе с проверкой · осталось примерно " +
-                       Format.Duration(TimeSpan.FromSeconds((value.BytesTotal - value.BytesDone) / speed));
+            var speed = bytesDone / elapsed.TotalSeconds;
+            details += $" · {Format.Bytes((long)speed)}/с{speedNote} · осталось примерно " +
+                       Format.Duration(TimeSpan.FromSeconds((bytesTotal - bytesDone) / speed));
         }
         ProgressDetails.Text = details;
     }
@@ -438,6 +455,113 @@ public partial class CollectView : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null;
+        }
+    }
+
+    // ------------------------------------------------------ проверка перед очисткой
+
+    private async void Check_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsRunning || _planner is null || CurrentDisk is not { } disk) return;
+        if (await FindDriveAsync(disk) is not { } drive) return;
+
+        if (!Dialogs.Confirm(Owner, "Проверить диск перед очисткой?",
+                $"Диск: {drive.Mount} {disk.Volume.ReferenceText}\nАрхив: {_archive}\n\n" +
+                "Программа покажет, каких файлов этого диска нет в архиве. Собранные с него файлы она уже знает, " +
+                "остальные нужно прочитать: это может занять несколько часов. На диске ничего не меняется." +
+                (disk.LeftBytes > 0 ? $"\n\nОтмечено, но ещё не собрано: {Format.Bytes(disk.LeftBytes)}. Лучше сначала собрать." : ""),
+                "Проверить"))
+        {
+            return;
+        }
+
+        _run = CheckAsync(disk, drive);
+        await _run;
+    }
+
+    private async Task CheckAsync(CollectDisk disk, DriveRow drive)
+    {
+        IsChecking = true;
+        var progress = new Progress<ArchiveCheckProgress>(value => ShowProgress(value.Title, value.BytesDone, value.BytesTotal,
+            $"есть в архиве: {Format.Number(value.FilesFound)} · нет: {Format.Number(value.FilesMissing)}", value.Reading, ""));
+        var result = await RunAsync($"Проверка диска: {disk.Volume.ReferenceText}", "Проверка прервана",
+            token => ArchiveCheck.Run(drive.RootPath, disk.Volume.Serial, _archive, progress, token));
+
+        if (result is not null && !_closing) ShowCheckResult(disk, result);
+        await _refreshDrives();
+    }
+
+    private void ShowCheckResult(CollectDisk disk, ArchiveCheckResult result)
+    {
+        if (!result.IsComplete)
+        {
+            _setStatus("Проверка не закончена");
+            Dialogs.Info(Owner, "Проверка не закончена",
+                (result.StopReason.Length > 0 ? result.StopReason + "\n\n" : "") +
+                "Очищать диск пока нельзя. Чтобы продолжить, нажмите «Проверить перед очисткой» снова: " +
+                "уже прочитанные файлы второй раз не читаются.");
+            return;
+        }
+
+        var groups = ArchiveCheck.Group(disk, result.Missing);
+        string? report = null;
+        try
+        {
+            report = ArchiveCheck.SaveReport(_archive, disk.Volume.ReferenceText, result, groups);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // отчёт не записался — итог всё равно виден в окне
+        }
+
+        var text = new StringBuilder($"Диск: {disk.Volume.ReferenceText}\n");
+        if (result.AllFound)
+        {
+            text.Append($"Каждый файл этого диска есть в архиве: {FilesText(result.FilesFound)}, {Format.Bytes(result.BytesFound)}.\n");
+        }
+        else
+        {
+            text.Append($"Есть в архиве: {FilesText(result.FilesFound)}, {Format.Bytes(result.BytesFound)}\n");
+            if (result.Missing.Count > 0)
+            {
+                text.Append($"Нет в архиве: {FilesText(result.Missing.Count)}, {Format.Bytes(result.Missing.Sum(f => f.Size))}\n\n");
+                foreach (var group in groups.Take(GroupsInMessage))
+                {
+                    text.Append($"{group.Title} — {FilesText(group.Files.Count)}, {Format.Bytes(group.Bytes)}\n");
+                }
+                if (groups.Count > GroupsInMessage) text.Append($"…и ещё {CountText(groups.Count - GroupsInMessage)}\n");
+
+                var collected = result.Missing.Count(f => f.WasCollected);
+                if (collected > 0)
+                {
+                    text.Append($"\nИз них {FilesText(collected)} были собраны, но сейчас в архиве их нет. " +
+                                "Так бывает, если вы удалили их как брак.\n");
+                }
+            }
+            if (result.Errors.Count > 0) text.Append($"\nНе удалось прочитать: {Format.Number(result.Errors.Count)}\n");
+        }
+        if (result.Ignored > 0) text.Append($"\nНе учитывались служебные и пустые файлы: {Format.Number(result.Ignored)}\n");
+        text.Append($"Время: {Format.Duration(result.Elapsed)}\n\n");
+        text.Append(result.AllFound
+            ? "Диск можно очищать, когда у архива есть вторая копия."
+            : "Посмотрите список. Нужные файлы соберите и проверьте диск ещё раз.");
+
+        var title = result.AllFound ? "Всё есть в архиве" : "В архиве есть не всё";
+        _setStatus(title);
+        if (report is null)
+        {
+            Dialogs.Info(Owner, title, text.ToString());
+        }
+        else if (Dialogs.Confirm(Owner, title, text.ToString(), result.AllFound ? "Открыть отчёт" : "Открыть список", cancelText: "Закрыть"))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(report) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex) when (ex is Win32Exception or IOException)
+            {
+                Dialogs.Error(Owner, "Не удалось открыть список", ex.Message + "\n\n" + report);
+            }
         }
     }
 

@@ -384,7 +384,7 @@ public partial class MainWindow : Window
         if (_scanning || _busyTransfer) return;
         if (CollectTab.IsRunning)
         {
-            Dialogs.Info(this, "Идёт сбор архива", "Дождитесь окончания копирования или остановите его на вкладке «Сбор архива».");
+            Dialogs.Info(this, "Вкладка «Сбор архива» занята", "Дождитесь окончания копирования или проверки либо остановите их на вкладке «Сбор архива».");
             return;
         }
 
@@ -1472,10 +1472,16 @@ public partial class MainWindow : Window
         if (CollectTab.IsRunning)
         {
             e.Cancel = true;
-            if (!Dialogs.Confirm(this, "Идёт сбор архива",
+            var confirmedStop = CollectTab.IsChecking
+                ? Dialogs.Confirm(this, "Идёт проверка диска",
+                    "Остановить проверку и закрыть программу?\n\n" +
+                    "Уже прочитанные файлы запомнятся, и в следующий раз проверка пройдёт быстрее.",
+                    "Остановить и выйти", danger: true)
+                : Dialogs.Confirm(this, "Идёт сбор архива",
                     "Остановить копирование и закрыть программу?\n\n" +
                     "Собранное сохранится. В следующий раз копирование продолжится с того же места.",
-                    "Остановить и выйти", danger: true))
+                    "Остановить и выйти", danger: true);
+            if (!confirmedStop)
             {
                 return;
             }

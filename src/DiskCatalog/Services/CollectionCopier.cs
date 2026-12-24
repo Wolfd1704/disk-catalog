@@ -1,8 +1,8 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using static DiskCatalog.Services.DiskFiles;
 
 namespace DiskCatalog.Services;
 
@@ -46,26 +46,14 @@ public sealed class CollectionCopier
     public const string UnsortedFolder = "_Разобрать";
     public const string PartSuffix = ".недокопировано";
 
-    private const int BufferSize = 4 * 1024 * 1024;
-    private const int Alignment = 4096;
     private const int CopyAttempts = 2;
-
-    /// <summary>FILE_FLAG_NO_BUFFERING: проверка должна читать сам диск, а не копию файла в памяти.</summary>
-    private const FileOptions NoBuffering = (FileOptions)0x20000000;
-
-    private static readonly HashSet<string> ExcludedNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "$RECYCLE.BIN",
-        "System Volume Information",
-        "RECYCLER"
-    };
 
     private readonly string _sourceRoot;
     private readonly string _archiveRoot;
     private readonly CollectionJournal _journal;
     private readonly IProgress<CollectProgress>? _progress;
     private readonly CancellationToken _cancellationToken;
-    private readonly Memory<byte> _buffer;
+    private readonly FileHasher _hasher;
     private readonly CollectResult _result = new();
     private readonly Stopwatch _elapsed = Stopwatch.StartNew();
     private readonly Stopwatch _sinceReport = Stopwatch.StartNew();
@@ -73,6 +61,7 @@ public sealed class CollectionCopier
     private CollectUnit _unit = new();
     private bool _takeCopies;
     private Dictionary<string, FolderNode> _listed = new();
+    private readonly List<FileSum> _sums = new();
     private string _currentPath = "";
     private long _bytesTotal;
     private long _bytesProcessed; // копирование и проверка: каждый файл учитывается дважды
@@ -86,28 +75,14 @@ public sealed class CollectionCopier
         _journal = journal;
         _progress = progress;
         _cancellationToken = cancellationToken;
-
-        // Чтение мимо кэша требует буфера, выровненного по сектору.
-        var bytes = GC.AllocateUninitializedArray<byte>(BufferSize + Alignment, pinned: true);
-        var shift = (int)(Alignment - Marshal.UnsafeAddrOfPinnedArrayElement(bytes, 0) % Alignment) % Alignment;
-        _buffer = bytes.AsMemory(shift, BufferSize);
+        _hasher = new FileHasher(Advance, cancellationToken);
     }
 
     public static CollectResult Run(string sourceRoot, string archiveRoot, IReadOnlyList<CollectUnit> units,
         CollectionJournal journal, IProgress<CollectProgress>? progress, CancellationToken cancellationToken)
     {
         var copier = new CollectionCopier(sourceRoot, archiveRoot, journal, progress, cancellationToken);
-        // Копирование идёт часами: не даём компьютеру уснуть. Действует, пока работает этот поток.
-        SetThreadExecutionState(EsContinuous | EsSystemRequired);
-        try
-        {
-            copier.CopyAll(units);
-        }
-        finally
-        {
-            SetThreadExecutionState(EsContinuous);
-        }
-        return copier._result;
+        return KeepAwake(() => copier.CopyAll(units));
     }
 
     /// <summary>Имя, с которым папка откроется в любой программе: без запретных знаков и точек с пробелами в конце.</summary>
@@ -122,7 +97,7 @@ public sealed class CollectionCopier
     public static long? FreeSpace(string folder) =>
         GetDiskFreeSpaceEx(folder.EndsWith('\\') ? folder : folder + "\\", out var free, out _, out _) ? (long)free : null;
 
-    private void CopyAll(IReadOnlyList<CollectUnit> units)
+    private CollectResult CopyAll(IReadOnlyList<CollectUnit> units)
     {
         _bytesTotal = units.Sum(u => u.PlannedBytes);
         try
@@ -139,6 +114,7 @@ public sealed class CollectionCopier
         }
         _result.Elapsed = _elapsed.Elapsed;
         Report(force: true);
+        return _result;
     }
 
     private void CopyUnit(CollectUnit unit)
@@ -213,7 +189,7 @@ public sealed class CollectionCopier
         {
             foreach (var folder in folders)
             {
-                var childPath = path.Length == 0 ? folder.Name : path + "\\" + folder.Name;
+                var childPath = Join(path, folder.Name);
                 if (IsUnchangedCopy(childPath, folder, directOnly: false)) continue;
                 CopyFolder(childPath, target + "\\" + SafeName(folder.Name));
             }
@@ -314,9 +290,10 @@ public sealed class CollectionCopier
         }
 
         var errors = _result.Errors.Count;
+        _sums.Clear();
         foreach (var file in files)
         {
-            var filePath = path.Length == 0 ? file.Name : path + "\\" + file.Name;
+            var filePath = Join(path, file.Name);
             var processed = _bytesProcessed;
             _currentPath = filePath;
             try
@@ -332,9 +309,10 @@ public sealed class CollectionCopier
             Report();
         }
 
-        if (_result.Errors.Count > errors) return;
         try
         {
+            if (_sums.Count > 0) CollectionChecksums.Append(_archiveRoot, [new SumBlock(serial, path, target, _sums)]);
+            if (_result.Errors.Count > errors) return;
             _journal.AddFolder(serial, _unit.Volume.ReferenceText, path, target, files.Count, bytes,
                 listed?.FilesDirect ?? visibleFiles, listed?.DirectBytes ?? visibleBytes);
         }
@@ -349,17 +327,18 @@ public sealed class CollectionCopier
         var folder = LongPath(_archiveRoot, target);
         var name = SafeName(source.Name);
         var destination = Path.Combine(folder, name);
-        byte[]? sourceHash = null;
+        FileHash? known = null;
 
         // Свой же файл, скопированный до остановки, узнаётся по содержимому; чужой не перезаписывается.
         for (var number = 2; File.Exists(destination); number++)
         {
             if (new FileInfo(destination).Length == source.Length)
             {
-                sourceHash ??= HashFile(source.FullName, fromDisk: false);
-                if (HashFile(destination, fromDisk: true).AsSpan().SequenceEqual(sourceHash))
+                known ??= _hasher.Hash(source.FullName, fromDisk: false);
+                if (_hasher.Hash(destination, fromDisk: true) == known)
                 {
                     _result.FilesAlreadyThere++;
+                    AddSum(source, destination, known.Value);
                     return;
                 }
             }
@@ -367,12 +346,13 @@ public sealed class CollectionCopier
         }
 
         var part = Path.Combine(folder, name + PartSuffix);
+        FileHash hash;
         try
         {
             for (var attempt = 1; ; attempt++)
             {
-                sourceHash = CopyAndHash(source, part);
-                if (HashFile(part, fromDisk: true).AsSpan().SequenceEqual(sourceHash)) break;
+                hash = CopyAndHash(source, part);
+                if (_hasher.Hash(part, fromDisk: true) == hash) break;
                 if (attempt == CopyAttempts)
                 {
                     throw new IOException("копия не совпала с оригиналом. Проверьте диск с архивом и кабель");
@@ -393,9 +373,13 @@ public sealed class CollectionCopier
         _result.FilesCopied++;
         _result.BytesCopied += source.Length;
         if (Path.GetFileName(destination) != name) _result.FilesRenamed++;
+        AddSum(source, destination, hash);
     }
 
-    private byte[] CopyAndHash(FileInfo source, string destination)
+    private void AddSum(FileInfo source, string destination, FileHash hash) =>
+        _sums.Add(new FileSum(source.Name, Path.GetFileName(destination), source.Length, source.LastWriteTimeUtc, hash));
+
+    private FileHash CopyAndHash(FileInfo source, string destination)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var input = File.OpenHandle(source.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
@@ -406,35 +390,16 @@ public sealed class CollectionCopier
         while (true)
         {
             _cancellationToken.ThrowIfCancellationRequested();
-            var read = RandomAccess.Read(input, _buffer.Span, offset);
+            var read = RandomAccess.Read(input, _hasher.Buffer.Span, offset);
             if (read == 0) break;
-            var chunk = _buffer.Span[..read];
+            var chunk = _hasher.Buffer.Span[..read];
             hash.AppendData(chunk);
             RandomAccess.Write(output, chunk, offset);
             offset += read;
             Advance(read);
         }
         RandomAccess.FlushToDisk(output);
-        return hash.GetHashAndReset();
-    }
-
-    private byte[] HashFile(string path, bool fromDisk)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var input = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
-            fromDisk ? NoBuffering : FileOptions.SequentialScan);
-        long offset = 0;
-        while (true)
-        {
-            _cancellationToken.ThrowIfCancellationRequested();
-            var read = RandomAccess.Read(input, _buffer.Span, offset);
-            hash.AppendData(_buffer.Span[..read]);
-            offset += read;
-            Advance(read);
-            // Мимо кэша читаются целые секторы: неполный буфер означает конец файла.
-            if (read < _buffer.Length && (fromDisk || read == 0)) break;
-        }
-        return hash.GetHashAndReset();
+        return FileHash.From(hash.GetHashAndReset());
     }
 
     private void Advance(long bytes)
@@ -460,29 +425,6 @@ public sealed class CollectionCopier
         if ((ex.HResult & 0xFFFF) is handleDiskFull or diskFull) throw new StoppedException("На диске с архивом кончилось место.");
         _result.Errors.Add($"\\{path} — {Describe(ex)}");
     }
-
-    /// <summary>Сообщение Windows на языке системы: у .NET оно английское и с длинным путём.</summary>
-    private static string Describe(Exception ex) =>
-        (ex.HResult & 0xFFFF0000) == 0x80070000 ? new Win32Exception(ex.HResult & 0xFFFF).Message : ex.Message;
-
-    private static bool IsHidden(FileSystemInfo entry) =>
-        (entry.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0;
-
-    /// <summary>С приставкой \\?\ читаются длинные пути и папки с пробелом или точкой в конце имени.</summary>
-    private static string LongPath(string root, string relative)
-    {
-        var path = relative.Length == 0 ? root.TrimEnd('\\') + "\\" : root.TrimEnd('\\') + "\\" + relative;
-        if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
-        return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
-    }
-
-    private sealed class StoppedException(string message) : Exception(message);
-
-    private const uint EsContinuous = 0x80000000;
-    private const uint EsSystemRequired = 0x00000001;
-
-    [DllImport("kernel32.dll")]
-    private static extern uint SetThreadExecutionState(uint flags);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
