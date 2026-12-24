@@ -51,6 +51,7 @@ public sealed class VolumeRow
     public string CommentText => string.IsNullOrWhiteSpace(Comment) ? "—" : Comment;
     public string DiskTitle => string.IsNullOrWhiteSpace(Description) ? LabelText : Description;
     public string DiskSubtitle => $"{Serial} · {Fs} · {SizeText}";
+    public string ReferenceText => DiskNo is > 0 ? $"№{DiskNo} · {DiskTitle}" : $"{DiskTitle} [{Serial}]";
 
     /// <summary>Свободное место: фактическое для подключённого диска, иначе оценка «объём тома − данные слепка».</summary>
     public long FreeBytes => ActualFreeBytes ?? Math.Max(0, SizeBytes - TotalBytes);
@@ -157,6 +158,60 @@ public sealed class DuplicateDetail
     public string DiskTitle => string.IsNullOrWhiteSpace(Description)
         ? (string.IsNullOrWhiteSpace(VolumeTitle) ? "Без метки" : VolumeTitle)
         : Description;
+}
+
+/// <summary>Папки с одинаковым размером и числом файлов: одна берётся при сборе, остальные — копии.</summary>
+public sealed class IdenticalGroup
+{
+    public string Name { get; init; } = "";
+    public string Path { get; init; } = "";
+    public long SizeBytes { get; init; }
+    public long FilesTotal { get; init; }
+    public int DiskCount { get; init; }
+    public List<IdenticalCopy> Copies { get; init; } = new();
+
+    public int CopyCount => Copies.Count;
+    public long ExtraBytes => SizeBytes * (CopyCount - 1);
+    public string CopyCountText => Format.Number(CopyCount);
+    public string DiskCountText => Format.Number(DiskCount);
+    public string SizeText => Format.Bytes(SizeBytes);
+    public string ExtraText => Format.Bytes(ExtraBytes);
+}
+
+public sealed class IdenticalCopy
+{
+    public VolumeRow Volume { get; init; } = new();
+    public string RelativePath { get; init; } = "";
+    public bool Take { get; init; }
+
+    public string DiskTitle { get; set; } = "";
+    public string DisplayPath { get; set; } = "";
+    public int? DiskNo => Volume.DiskNo;
+    public string DiskNoText => Volume.DiskNoText;
+    public string TakeText => Take ? "Взять" : "Пропустить";
+    public string ScanText => Format.Day(Volume.LastScanMs);
+}
+
+public enum CollectionScope
+{
+    /// <summary>Папка со всеми подпапками.</summary>
+    Whole,
+    /// <summary>Только файлы, лежащие прямо в папке.</summary>
+    DirectFiles,
+    /// <summary>Всё в папке, кроме того, что указано отдельными строками.</summary>
+    Rest
+}
+
+/// <summary>Строка списка сбора: что взять с диска, а что пропустить как копию.</summary>
+public sealed class CollectionRow
+{
+    public VolumeRow Volume { get; init; } = new();
+    public string RelativePath { get; init; } = "";
+    public CollectionScope Scope { get; init; }
+    public long SizeBytes { get; init; }
+    public long FilesTotal { get; init; }
+    public bool Take { get; init; }
+    public string InsteadOf { get; init; } = "";
 }
 
 public sealed class SearchResult

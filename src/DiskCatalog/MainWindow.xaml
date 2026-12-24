@@ -604,6 +604,146 @@
                 </Grid>
             </TabItem>
 
+            <!-- ============ ОДИНАКОВЫЕ ПАПКИ ============ -->
+            <TabItem Header="Одинаковые папки">
+                <Grid Margin="20,16,20,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,20,0">
+                            <TextBlock Text="Одинаковые папки" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Совпали размер и число файлов, даже если папки названы по-разному. Это очень вероятные копии: перед удалением сверьте сами файлы."
+                                       Style="{StaticResource HintText}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button x:Name="SavePlanButton" Grid.Column="1" Content="Сохранить список сбора…"
+                                VerticalAlignment="Center" Margin="0,0,8,0" IsEnabled="False"
+                                ToolTip="Таблица для Excel: что взять с каждого диска, а что пропустить как копию"
+                                ToolTipService.ShowOnDisabled="True"
+                                Click="SavePlan_Click" />
+                        <Button x:Name="FindIdenticalButton" Grid.Column="2" Content="Найти одинаковые"
+                                VerticalAlignment="Center" Style="{StaticResource AccentButton}"
+                                Click="FindIdentical_Click" />
+                    </Grid>
+
+                    <TextBlock x:Name="IdenticalSummary" Grid.Row="1" Style="{StaticResource HintText}"
+                               Margin="2,10,2,10" TextWrapping="Wrap"
+                               Text="Нажмите «Найти одинаковые». Диски подключать не нужно: сравниваются слепки, папки меньше 100 МБ не учитываются." />
+
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="540" MinWidth="380" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" MinWidth="380" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Папки" FontWeight="SemiBold" Margin="14,10,14,8" />
+                                <Grid Grid.Row="1">
+                                    <DataGrid x:Name="IdenticalGrid" Margin="1,0,1,1"
+                                              SelectionChanged="IdenticalGrid_SelectionChanged">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Название" Binding="{Binding Name}" Width="*">
+                                                <DataGridTextColumn.ElementStyle>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                        <Setter Property="ToolTip" Value="{Binding Path}" />
+                                                    </Style>
+                                                </DataGridTextColumn.ElementStyle>
+                                            </DataGridTextColumn>
+                                            <DataGridTextColumn Header="Папок" Binding="{Binding CopyCountText}" Width="65"
+                                                                SortMemberPath="CopyCount"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                            <DataGridTextColumn Header="Дисков" Binding="{Binding DiskCountText}" Width="65"
+                                                                SortMemberPath="DiskCount"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                            <DataGridTextColumn Header="Размер" Binding="{Binding SizeText}" Width="90"
+                                                                SortMemberPath="SizeBytes"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                            <DataGridTextColumn Header="Лишнее" Binding="{Binding ExtraText}" Width="95"
+                                                                SortMemberPath="ExtraBytes"
+                                                                ElementStyle="{StaticResource RightCellText}" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBlock x:Name="IdenticalEmptyText"
+                                               Text="Одинаковых папок не найдено"
+                                               Style="{StaticResource HintText}" FontSize="12"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="280"
+                                               Visibility="Collapsed" IsHitTestVisible="False" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Stretch" Cursor="SizeWE" />
+
+                        <Border Grid.Column="2" Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock x:Name="IdenticalCopiesHeader" Text="Где лежит" TextTrimming="CharacterEllipsis"
+                                           FontWeight="SemiBold" Margin="14,10,14,8" />
+                                <DataGrid Grid.Row="1" x:Name="IdenticalCopiesGrid" Margin="1,0,1,1">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="При сборе" Binding="{Binding TakeText}" Width="95"
+                                                            SortMemberPath="Take">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="ToolTip" Value="Берётся копия из самой полной папки" />
+                                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Take}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="№" Binding="{Binding DiskNoText}" Width="45"
+                                                            SortMemberPath="DiskNo"
+                                                            ElementStyle="{StaticResource RightCellText}" />
+                                        <DataGridTextColumn Header="Диск" Binding="{Binding DiskTitle}" Width="130">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                    <Setter Property="ToolTip" Value="{Binding DiskTitle}" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="Путь" Binding="{Binding DisplayPath}" Width="*">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                    <Setter Property="ToolTip" Value="{Binding DisplayPath}" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="Слепок" Binding="{Binding ScanText}" Width="90"
+                                                            SortMemberPath="Volume.LastScanMs" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
             <!-- ============ СЕРВИС ============ -->
             <TabItem Header="Сервис">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -704,7 +844,7 @@
                         </Border>
 
                         <TextBlock x:Name="VersionText" Style="{StaticResource HintText}" Margin="2,14,0,0"
-                                   Text="Каталогизатор дисков 1.2" />
+                                   Text="Каталогизатор дисков 1.3" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

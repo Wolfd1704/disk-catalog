@@ -1126,6 +1126,39 @@ public sealed class CatalogDatabase
         return details;
     }
 
+    /// <summary>Все папки актуальных слепков, включая корни дисков, — для поиска одинаковых папок.</summary>
+    public List<FolderNode> LoadFolders(CancellationToken cancellationToken = default)
+    {
+        var folders = new List<FolderNode>();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT f.id, f.volume_id, f.parent_id, f.name, f.name_norm, f.depth,
+                   f.size_bytes, f.files_direct, f.files_total
+            FROM folders f
+            JOIN volumes v ON v.id = f.volume_id AND v.last_scan_id = f.scan_id;
+            """;
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            folders.Add(new FolderNode
+            {
+                Id = reader.GetInt64(0),
+                VolumeId = reader.GetInt64(1),
+                ParentId = reader.IsDBNull(2) ? null : reader.GetInt64(2),
+                Name = reader.GetString(3),
+                NameNorm = reader.GetString(4),
+                Depth = reader.GetInt32(5),
+                SizeBytes = reader.GetInt64(6),
+                FilesDirect = reader.GetInt64(7),
+                FilesTotal = reader.GetInt64(8)
+            });
+        }
+
+        return folders;
+    }
+
     public DbStats GetStats()
     {
         using var connection = Open();

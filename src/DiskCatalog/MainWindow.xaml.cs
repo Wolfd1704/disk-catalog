@@ -20,6 +20,7 @@ public partial class MainWindow : Window
 {
     private const int SearchLimit = 5000;
     private const int DuplicateLimit = 500;
+    private const int IdenticalLimit = 1000;
 
     private readonly CatalogDatabase _db;
     private readonly ObservableCollection<DriveRow> _driveRows = new();
@@ -28,6 +29,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<DiskMatch> _searchDisks = new();
     private readonly ObservableCollection<DuplicateGroup> _duplicateGroups = new();
     private readonly ObservableCollection<DuplicateDetail> _duplicateDetails = new();
+    private readonly ObservableCollection<IdenticalGroup> _identicalGroups = new();
     private readonly Dictionary<string, DriveRow> _mountedBySerial = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
@@ -40,6 +42,8 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _duplicatesCts;
     private CancellationTokenSource? _duplicateDetailsCts;
+    private CancellationTokenSource? _identicalCts;
+    private List<CollectionRow> _identicalPlan = new();
 
     public MainWindow(CatalogDatabase database)
     {
@@ -51,6 +55,7 @@ public partial class MainWindow : Window
         DisksGrid.ItemsSource = _searchDisks;
         DuplicatesGrid.ItemsSource = _duplicateGroups;
         DuplicateDetailsGrid.ItemsSource = _duplicateDetails;
+        IdenticalGrid.ItemsSource = _identicalGroups;
 
         DbPathText.Text = "База: " + database.Path;
         DbPathServiceText.Text = database.Path;
@@ -482,6 +487,7 @@ public partial class MainWindow : Window
                 $"Слепок сохранён: {Format.Number(result.FolderCount)} папок, " +
                 $"{Format.Number(result.FileCount)} файлов, {Format.Bytes(result.TotalBytes)}";
             StatusLeftText.Text = "Слепок диска сохранён";
+            ClearIdentical("Данные обновлены. Запустите поиск заново.");
         }
         catch (OperationCanceledException)
         {
@@ -695,6 +701,7 @@ public partial class MainWindow : Window
         {
             await Task.Run(() => _db.RemoveVolume(volume.Id));
             StatusLeftText.Text = "Диск удалён из каталога";
+            ClearIdentical("Данные обновлены. Запустите поиск заново.");
             await RefreshDrivesAsync();
             await RefreshCatalogAsync();
             await UpdateStatsAsync();
@@ -1024,6 +1031,130 @@ public partial class MainWindow : Window
         }
     }
 
+    // -------------------------------------------------------- одинаковые папки
+
+    private async void FindIdentical_Click(object sender, RoutedEventArgs e)
+    {
+        if (_scanning)
+        {
+            Dialogs.Info(this, "Идёт сканирование",
+                "Дождитесь окончания сканирования: анализ читает те же данные.");
+            return;
+        }
+
+        ClearIdentical("Анализ… Это может занять несколько секунд.");
+        var cts = new CancellationTokenSource();
+        _identicalCts = cts;
+        var token = cts.Token;
+        FindIdenticalButton.IsEnabled = false;
+        StatusLeftText.Text = "Поиск одинаковых папок…";
+
+        try
+        {
+            var analysis = await Task.Run(() =>
+                IdenticalFolderFinder.Analyze(_db.LoadFolders(token), _db.ListVolumes(), token), token);
+            if (token.IsCancellationRequested) return;
+
+            _identicalPlan = analysis.Plan;
+            SavePlanButton.IsEnabled = analysis.Plan.Count > 0;
+            foreach (var group in analysis.Groups.Take(IdenticalLimit)) _identicalGroups.Add(group);
+
+            var suffix = analysis.Groups.Count > IdenticalLimit
+                ? $" · показаны первые {Format.Number(IdenticalLimit)}, в списке сбора — все"
+                : "";
+            IdenticalSummary.Text = analysis.Groups.Count == 0
+                ? "Одинаковых папок не найдено"
+                : $"Групп: {Format.Number(analysis.Groups.Count)} · всего в каталоге: {Format.Bytes(analysis.TotalBytes)} · " +
+                  $"лишние копии: {Format.Bytes(analysis.ExtraBytes)} · " +
+                  $"без повторов: {Format.Bytes(analysis.UniqueBytes)}{suffix}";
+
+            IdenticalEmptyText.Visibility = analysis.Groups.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            StatusLeftText.Text = analysis.Groups.Count == 0 ? "Одинаковых папок не найдено" : "Поиск одинаковых папок завершён";
+            if (_identicalGroups.Count > 0) IdenticalGrid.SelectedIndex = 0;
+        }
+        catch (OperationCanceledException)
+        {
+            // данные каталога изменились во время анализа
+        }
+        catch (Exception ex)
+        {
+            IdenticalSummary.Text = "Ошибка анализа";
+            StatusLeftText.Text = "Ошибка поиска одинаковых папок";
+            Dialogs.Error(this, "Ошибка поиска одинаковых папок", ex.Message);
+        }
+        finally
+        {
+            FindIdenticalButton.IsEnabled = true;
+        }
+    }
+
+    private void IdenticalGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IdenticalGrid.SelectedItem is not IdenticalGroup group)
+        {
+            IdenticalCopiesHeader.Text = "Где лежит";
+            IdenticalCopiesGrid.ItemsSource = null;
+            return;
+        }
+
+        foreach (var copy in group.Copies)
+        {
+            var volume = copy.Volume;
+            copy.DisplayPath = PathPrefix(volume.Serial, volume.Label) + copy.RelativePath;
+            copy.DiskTitle = string.IsNullOrWhiteSpace(volume.Description) &&
+                             _mountedBySerial.TryGetValue(volume.Serial, out var drive)
+                ? $"{drive.Mount} · {volume.DiskTitle}"
+                : volume.DiskTitle;
+        }
+
+        IdenticalCopiesHeader.Text = $"Где лежит «{group.Name}» · файлов: {Format.Number(group.FilesTotal)}";
+        IdenticalCopiesHeader.ToolTip = group.Path;
+        IdenticalCopiesGrid.ItemsSource = group.Copies;
+    }
+
+    private async void SavePlan_Click(object sender, RoutedEventArgs e)
+    {
+        var plan = _identicalPlan;
+        if (plan.Count == 0) return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Сохранить список сбора",
+            Filter = "Таблица для Excel (*.csv)|*.csv|Все файлы (*.*)|*.*",
+            DefaultExt = ".csv",
+            AddExtension = true,
+            FileName = $"Список сбора {DateTime.Now:yyyy-MM-dd}.csv"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            await Task.Run(() => IdenticalFolderFinder.SavePlan(dialog.FileName, plan));
+            StatusLeftText.Text = "Список сбора сохранён";
+            Dialogs.Info(this, "Список сохранён",
+                $"Файл:\n{dialog.FileName}\n\n" +
+                $"Строк: {Format.Number(plan.Count)}. Откройте его в Excel и отфильтруйте по номеру диска: " +
+                "«Взять» — копировать, «Пропустить» — копия, которая берётся с другого диска.");
+        }
+        catch (Exception ex)
+        {
+            Dialogs.Error(this, "Не удалось сохранить список", ex.Message);
+        }
+    }
+
+    /// <summary>Результат относится к прежним данным каталога, поэтому после их изменения сбрасывается.</summary>
+    private void ClearIdentical(string message)
+    {
+        _identicalCts?.Cancel();
+        _identicalCts?.Dispose();
+        _identicalCts = null;
+        _identicalGroups.Clear();
+        _identicalPlan = new List<CollectionRow>();
+        SavePlanButton.IsEnabled = false;
+        IdenticalSummary.Text = message;
+        IdenticalEmptyText.Visibility = Visibility.Collapsed;
+    }
+
     // ------------------------------------------------------------------ сервис
 
     private async void Backup_Click(object sender, RoutedEventArgs e)
@@ -1119,6 +1250,7 @@ public partial class MainWindow : Window
             _duplicateGroups.Clear();
             _duplicateDetails.Clear();
             DuplicatesSummary.Text = "Данные обновлены. Запустите анализ повторов заново.";
+            ClearIdentical("Данные обновлены. Запустите поиск заново.");
             DuplicatesEmptyText.Visibility = Visibility.Collapsed;
 
             await RefreshDrivesAsync();
@@ -1226,6 +1358,7 @@ public partial class MainWindow : Window
             _duplicateGroups.Clear();
             _duplicateDetails.Clear();
             DuplicatesSummary.Text = "Данные удалены. Запустите анализ заново.";
+            ClearIdentical("Данные удалены. Запустите поиск заново.");
             await RefreshDrivesAsync();
             await RefreshCatalogAsync();
             await UpdateStatsAsync();

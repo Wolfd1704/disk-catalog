@@ -38,6 +38,9 @@ public static class Format
         }
     }
 
+    /// <summary>Только дата, без времени.</summary>
+    public static string Day(long unixMs) => Date(unixMs).Split(' ')[0];
+
     public static string Duration(TimeSpan value)
     {
         var totalHours = (long)value.TotalHours;
