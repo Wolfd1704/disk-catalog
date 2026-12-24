@@ -122,7 +122,7 @@ public partial class MainWindow : Window
                     if (statuses.TryGetValue(drive.Serial, out var status))
                     {
                         drive.CatalogText =
-                            $"? {Format.Date(status.LastScanMs)} · {Format.Number(status.FolderCount)} папок";
+                            $"{Format.Date(status.LastScanMs)} · {Format.Number(status.FolderCount)} папок";
                     }
                     else
                     {
