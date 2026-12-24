@@ -129,6 +129,8 @@ public static class IdenticalFolderFinder
                 {
                     Volume = volumeById[u.Folder.VolumeId],
                     RelativePath = u.Folder.Path,
+                    Folder = u.Folder,
+                    DirectOnly = u.DirectOnly,
                     Take = index == 0
                 }).ToList()
             });

@@ -56,6 +56,12 @@ public partial class MainWindow : Window
         DuplicatesGrid.ItemsSource = _duplicateGroups;
         DuplicateDetailsGrid.ItemsSource = _duplicateDetails;
         IdenticalGrid.ItemsSource = _identicalGroups;
+        CollectTab.Initialize(database, () => _scanning || _busyTransfer, text => StatusLeftText.Text = text,
+            async () =>
+            {
+                await RefreshDrivesAsync();
+                await RefreshCatalogAsync();
+            });
 
         DbPathText.Text = "База: " + database.Path;
         DbPathServiceText.Text = database.Path;
@@ -160,6 +166,8 @@ public partial class MainWindow : Window
         {
             _refreshLock.Release();
         }
+
+        await CollectTab.UpdateDrivesAsync(_driveRows);
     }
 
     private async Task RefreshCatalogAsync()
@@ -374,6 +382,11 @@ public partial class MainWindow : Window
     private async Task StartScanAsync()
     {
         if (_scanning || _busyTransfer) return;
+        if (CollectTab.IsRunning)
+        {
+            Dialogs.Info(this, "Идёт сбор архива", "Дождитесь окончания копирования или остановите его на вкладке «Сбор архива».");
+            return;
+        }
 
         if (DrivesGrid.SelectedItem is not DriveRow drive)
         {
@@ -488,6 +501,7 @@ public partial class MainWindow : Window
                 $"{Format.Number(result.FileCount)} файлов, {Format.Bytes(result.TotalBytes)}";
             StatusLeftText.Text = "Слепок диска сохранён";
             ClearIdentical("Данные обновлены. Запустите поиск заново.");
+            await CollectTab.InvalidateAsync();
         }
         catch (OperationCanceledException)
         {
@@ -702,6 +716,7 @@ public partial class MainWindow : Window
             await Task.Run(() => _db.RemoveVolume(volume.Id));
             StatusLeftText.Text = "Диск удалён из каталога";
             ClearIdentical("Данные обновлены. Запустите поиск заново.");
+            await CollectTab.InvalidateAsync();
             await RefreshDrivesAsync();
             await RefreshCatalogAsync();
             await UpdateStatsAsync();
@@ -1251,6 +1266,7 @@ public partial class MainWindow : Window
             _duplicateDetails.Clear();
             DuplicatesSummary.Text = "Данные обновлены. Запустите анализ повторов заново.";
             ClearIdentical("Данные обновлены. Запустите поиск заново.");
+            await CollectTab.InvalidateAsync();
             DuplicatesEmptyText.Visibility = Visibility.Collapsed;
 
             await RefreshDrivesAsync();
@@ -1359,6 +1375,7 @@ public partial class MainWindow : Window
             _duplicateDetails.Clear();
             DuplicatesSummary.Text = "Данные удалены. Запустите анализ заново.";
             ClearIdentical("Данные удалены. Запустите поиск заново.");
+            await CollectTab.InvalidateAsync();
             await RefreshDrivesAsync();
             await RefreshCatalogAsync();
             await UpdateStatsAsync();
@@ -1438,7 +1455,7 @@ public partial class MainWindow : Window
         return string.IsNullOrWhiteSpace(label) ? $"[{serial}]\\" : $"«{label}»\\";
     }
 
-    private static string Plural(int count, string one, string few, string many)
+    internal static string Plural(int count, string one, string few, string many)
     {
         var mod100 = Math.Abs(count) % 100;
         if (mod100 is >= 11 and <= 14) return many;
@@ -1450,8 +1467,24 @@ public partial class MainWindow : Window
         };
     }
 
-    private void MainWindow_Closing(object? sender, CancelEventArgs e)
+    private async void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
+        if (CollectTab.IsRunning)
+        {
+            e.Cancel = true;
+            if (!Dialogs.Confirm(this, "Идёт сбор архива",
+                    "Остановить копирование и закрыть программу?\n\n" +
+                    "Собранное сохранится. В следующий раз копирование продолжится с того же места.",
+                    "Остановить и выйти", danger: true))
+            {
+                return;
+            }
+
+            await CollectTab.StopAsync();
+            Close();
+            return;
+        }
+
         if (_busyTransfer)
         {
             Dialogs.Info(this, "Идёт операция с базой",

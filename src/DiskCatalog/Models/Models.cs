@@ -183,6 +183,9 @@ public sealed class IdenticalCopy
     public VolumeRow Volume { get; init; } = new();
     public string RelativePath { get; init; } = "";
     public bool Take { get; init; }
+    /// <summary>Папка слепка, а при DirectOnly — только файлы, лежащие прямо в ней.</summary>
+    public FolderNode? Folder { get; init; }
+    public bool DirectOnly { get; init; }
 
     public string DiskTitle { get; set; } = "";
     public string DisplayPath { get; set; } = "";

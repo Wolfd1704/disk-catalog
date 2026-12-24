@@ -744,6 +744,11 @@
                 </Grid>
             </TabItem>
 
+            <!-- ============ СБОР АРХИВА ============ -->
+            <TabItem Header="Сбор архива">
+                <views:CollectView x:Name="CollectTab" />
+            </TabItem>
+
             <!-- ============ СЕРВИС ============ -->
             <TabItem Header="Сервис">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
